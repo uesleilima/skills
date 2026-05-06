@@ -1,6 +1,7 @@
 ---
 name: ag-ui-protocol
-description: Implements, consumes, and debugs the AG-UI (Agent–User Interaction) protocol — the open, event-driven standard for connecting AI agents to user-facing applications. Server-side guidance is Python-first (FastAPI + `ag_ui.core` + `ag_ui_langgraph.LangGraphAgent`). Use when building or wiring an AG-UI server (emitting events from a Python/LangGraph agent), an AG-UI client (subscribing to event streams from web/CLI/Python), a custom `LangGraphAgent` subclass, or when consuming AG-UI agent APIs from any frontend, CLI, or backend. Triggers on any mention of AG-UI, ag-ui, `ag_ui.core`, `ag_ui.encoder`, `ag-ui-langgraph`, `ag_ui_langgraph`, `LangGraphAgent`, `add_langgraph_fastapi_endpoint`, `RunAgentInput`, `BaseEvent`, `EventEncoder`, `@ag-ui/client`, `AbstractAgent`, `HttpAgent`, `RUN_STARTED`, `TEXT_MESSAGE_*`, `TOOL_CALL_*`, `STATE_DELTA`, `MESSAGES_SNAPSHOT`, interrupt-aware run lifecycle (LangGraph `interrupt()` / `Command(resume=…)`), or generative UI specs (MCP-UI, A2UI, Open-JSON-UI) carried over AG-UI.
+description: Implements, consumes, and debugs the AG-UI (Agent–User Interaction) protocol — the open, event-driven standard for connecting AI agents to user-facing applications. Server-side guidance is Python-first (FastAPI + `ag_ui.core` + `ag_ui_langgraph.LangGraphAgent`). Use when building an AG-UI server (emitting events from a Python/LangGraph agent), consuming an AG-UI agent from a web/CLI/Python client, or subclassing `LangGraphAgent`. Triggers on AG-UI, `ag_ui.core`, `ag_ui.encoder`, `ag-ui-langgraph`, `LangGraphAgent`, `add_langgraph_fastapi_endpoint`, `RunAgentInput`, `BaseEvent`, `EventEncoder`, `@ag-ui/client`, `AbstractAgent`, `HttpAgent`, `RUN_STARTED`, `TEXT_MESSAGE_*`, `TOOL_CALL_*`, or the interrupt-aware lifecycle (LangGraph `interrupt()` / `Command(resume=…)`).
+license: MIT
 ---
 
 # AG-UI Protocol
@@ -9,17 +10,17 @@ AG-UI is an open, lightweight, event-based protocol that standardizes how AI age
 
 **Core mental model:** the client `POST`s a `RunAgentInput` (JSON body) to a server endpoint, and the server streams back a sequence of `BaseEvent` objects — typically as Server-Sent Events (SSE). Every interaction is a "run" bracketed by `RUN_STARTED` and either `RUN_FINISHED` or `RUN_ERROR`. Streaming content (text, tool calls, reasoning) follows a Start → Content/Args → End pattern; state uses Snapshot + JSON-Patch Delta.
 
-**Server-side stack (assumed):** Python 3.12+, FastAPI, `ag-ui-protocol` (`ag_ui.core` + `ag_ui.encoder`), and — when the agent is a LangGraph workflow — `ag-ui-langgraph` (`LangGraphAgent`, `add_langgraph_fastapi_endpoint`). Use `uv` for dependency management. TypeScript transports are documented as an appendix in [server.md](server.md#typescript-appendix).
+**Server-side stack (assumed):** Python 3.12+, FastAPI, `ag-ui-protocol` (`ag_ui.core` + `ag_ui.encoder`), and — when the agent is a LangGraph workflow — `ag-ui-langgraph` (`LangGraphAgent`, `add_langgraph_fastapi_endpoint`). Use `uv` for dependency management. TypeScript transports are documented as an appendix in [server.md](references/server.md#typescript-appendix).
 
 ## When to use which file
 
 | Task | Read this |
 |---|---|
-| Look up an event's payload, ordering, or which events to emit | [events.md](events.md) |
-| Build/extend a Python AG-UI server (FastAPI + LangGraph or raw) | [server.md](server.md) |
-| Consume an AG-UI agent (web/React, Node CLI, or in-process Python) | [client.md](client.md) |
-| Implement human-in-the-loop pauses (LangGraph `interrupt()` ↔ AG-UI interrupts) | [interrupts.md](interrupts.md) |
-| Wire shared state, tool calls, capabilities, or reasoning/encrypted reasoning | [state-tools-reasoning.md](state-tools-reasoning.md) |
+| Look up an event's payload, ordering, or which events to emit | [events.md](references/events.md) |
+| Build/extend a Python AG-UI server (FastAPI + LangGraph or raw) | [server.md](references/server.md) |
+| Consume an AG-UI agent (web/React, Node CLI, or in-process Python) | [client.md](references/client.md) |
+| Implement human-in-the-loop pauses (LangGraph `interrupt()` ↔ AG-UI interrupts) | [interrupts.md](references/interrupts.md) |
+| Wire shared state, tool calls, capabilities, or reasoning/encrypted reasoning | [state-tools-reasoning.md](references/state-tools-reasoning.md) |
 
 ## Decision tree
 
@@ -59,7 +60,7 @@ Are you on the agent side or the consumer side?
 4. **`role` on `TEXT_MESSAGE_START` is always `"assistant"`** — user messages are pushed into `messages` history, never streamed as `TEXT_MESSAGE_*`.
 5. **Tool call args are JSON fragments.** `TOOL_CALL_ARGS.delta` chunks must concatenate into a valid JSON string. Stream them in order.
 6. **State deltas use RFC 6902 JSON Patch.** Apply with a real patch library (`jsonpatch` Python, `fast-json-patch` JS). On conflict, request a fresh `STATE_SNAPSHOT`.
-7. **Pending interrupts block the thread.** If a thread has unresolved interrupts, the next `RunAgentInput` on that thread **must** carry a resume value (LangGraph: `forwarded_props.command.resume`; spec-level: `RunAgentInput.resume[]`). Otherwise emit `RUN_ERROR`. See [interrupts.md](interrupts.md).
+7. **Pending interrupts block the thread.** If a thread has unresolved interrupts, the next `RunAgentInput` on that thread **must** carry a resume value (LangGraph: `forwarded_props.command.resume`; spec-level: `RunAgentInput.resume[]`). Otherwise emit `RUN_ERROR`. See [interrupts.md](references/interrupts.md).
 8. **JSON wire format is camelCase** (TypeScript/JSON style: `threadId`, `runId`, `toolCallId`). The Python SDK exposes snake_case attributes (`thread_id`) but Pydantic serializes to camelCase on the wire — let the SDK handle it; do not hand-craft JSON.
 9. **Transport is SSE by default.** `Content-Type: text/event-stream`, each event is one `data: <json>\n\n` frame. The Python `EventEncoder` handles this; clients use `EventSource` or a streaming `fetch`. Binary protobuf transport exists but is opt-in.
 10. **Never put secrets in `state` or `forwardedProps` that you don't want the client to see** — both round-trip in `RunAgentInput`.
@@ -77,7 +78,7 @@ TEXT_MESSAGE_END { messageId }
 RUN_FINISHED { threadId, runId }
 ```
 
-A minimum-viable client subscribes and dispatches by `event.type`. With `@ag-ui/client`'s `HttpAgent`, this is one constructor + one `runAgent(...)` call (see [client.md](client.md)).
+A minimum-viable client subscribes and dispatches by `event.type`. With `@ag-ui/client`'s `HttpAgent`, this is one constructor + one `runAgent(...)` call (see [client.md](references/client.md)).
 
 ## Packages & install
 
